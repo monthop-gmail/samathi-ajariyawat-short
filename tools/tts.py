@@ -82,7 +82,7 @@ def load_env():
 CLOSE_TEXT = "เมื่อได้ฟังอาจาริยวาทแล้ว ขอเชิญทำวิทิสาสมาธิ ห้านาที"
 # คำอ่านสำหรับ TTS เฉพาะช่วงนำเข้าและช่วงชวน (ข้อความของทีม) ไม่ใช้กับข้อความอาจาริยวาท
 # "อาจาริยวาท" TTS อ่านตัวสะกด ท ท้ายคำหาย (ได้ยิน "อาจาริยวา") จึงเขียนตามเสียงอ่าน
-SAY_AS = {"อาจาริยวาท": "อาจาริยะวาด"}
+SAY_AS = {"อาจาริยวาท": "อาจาริยวาด"}  # แบบ c ที่ผู้ประสานงานเลือก (ใช้คู่กับเว้นจังหวะหลังคำ)
 
 
 def say_as(text, table):
@@ -143,7 +143,8 @@ def main():
     ap.add_argument("--close-text", default=CLOSE_TEXT)
     ap.add_argument("--say-as", action="append", metavar="คำ=คำอ่าน",
                     help="แทนคำอ่านในช่วงนำเข้า/ช่วงชวน เช่น อาจาริยวาท=อาจาริยวาด (ค่าเริ่มต้นดู SAY_AS)")
-    ap.add_argument("--intro-pause", action="store_true", help="เว้นจังหวะหลังคำว่า อาจาริยวาท ก่อน ประจำวัน…")
+    ap.add_argument("--no-intro-pause", dest="intro_pause", action="store_false",
+                    help="ไม่เว้นจังหวะหลังคำว่า อาจาริยวาท (ค่าเริ่มต้นเว้น ตามแบบ c)")
     ap.add_argument("--gap", type=float, default=0.8, help="ช่วงเงียบระหว่างช่วง (วินาที)")
     ap.add_argument("--name", help="ชื่อไฟล์ผลลัพธ์ (ค่าเริ่มต้น <วัน>_<เสียง>)")
     ap.add_argument("--out", default=os.path.join(ROOT, "audio"))

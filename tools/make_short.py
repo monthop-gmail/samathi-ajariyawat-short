@@ -1,0 +1,160 @@
+#!/usr/bin/env python3
+"""อาจาริยวาท -> คลิปสั้นแนวตั้ง 1080x1920 แบบตัวหนังสือล้วน
+
+ใช้:  python3 make_short.py entry.json out.mp4 [--audio voice.mp3] [--frame T out.png]
+
+- ไม่มี --audio : เวลาแต่ละบรรทัดประมาณจากจำนวนตัวอักษร (คลิปเงียบ)
+- มี --audio    : ยืด/หดช่วงข้อความให้พอดีกับความยาวเสียง แล้วใส่เสียงให้
+"""
+import json, subprocess, sys, os
+from PIL import Image, ImageDraw, ImageFont, ImageFilter
+
+W, H, FPS = 1080, 1920, 30
+HERE = os.path.dirname(os.path.abspath(__file__))
+F = lambda name, size: ImageFont.truetype(os.path.join(HERE, "fonts", name), size,
+                                          layout_engine=ImageFont.Layout.RAQM)
+SERIF_B, SERIF, SANS, SANS_B = ("NotoSerifThai-600.ttf", "NotoSerifThai-400.ttf",
+                                "Sarabun-400.ttf", "Sarabun-600.ttf")
+CREAM, GOLD, SOFT = (247, 240, 220), (230, 195, 106), (190, 205, 190)
+
+SEC_PER_CHAR = 0.125      # ความเร็วอ่านโดยประมาณ
+T_TITLE, T_AUTHOR, T_CLOSE, FADE = 3.2, 5.0, 3.6, 0.6
+
+
+def background():
+    img = Image.new("RGB", (W, H))
+    px = img.load()
+    top, bot = (12, 38, 30), (22, 62, 46)
+    for y in range(H):
+        t = y / (H - 1)
+        c = tuple(round(top[i] + (bot[i] - top[i]) * t) for i in range(3))
+        for x in range(W):
+            px[x, y] = c
+    glow = Image.new("L", (W // 4, H // 4), 0)
+    ImageDraw.Draw(glow).ellipse((20, 110, 250, 370), fill=70)
+    glow = glow.filter(ImageFilter.GaussianBlur(60)).resize((W, H))
+    img.paste(Image.new("RGB", (W, H), (240, 210, 130)), (0, 0), glow)
+    return img
+
+
+def text_layer(text, font, fill):
+    """คืน (ภาพ RGBA ขนาดพอดีข้อความ, กว้าง, สูง)"""
+    l, t, r, b = font.getbbox(text)
+    pad = 24
+    im = Image.new("RGBA", (r - l + pad * 2, b - t + pad * 2), (0, 0, 0, 0))
+    ImageDraw.Draw(im).text((pad - l, pad - t), text, font=font, fill=fill + (255,))
+    return im
+
+
+class Item:
+    def __init__(self, im, cy, t_in, t_out):
+        self.im, self.cy, self.t_in, self.t_out = im, cy, t_in, t_out
+
+    def alpha_dy(self, t):
+        if t < self.t_in or t > self.t_out:
+            return 0.0, 0
+        a_in = min(1.0, (t - self.t_in) / FADE)
+        a_out = min(1.0, (self.t_out - t) / FADE)
+        ease = 1 - (1 - a_in) ** 3
+        return min(ease, a_out), round((1 - ease) * 26)
+
+
+def build(entry, audio_len=None):
+    lines = entry["lines"]
+    durs = [max(1.5, len(s) * SEC_PER_CHAR) for s in lines]
+    if audio_len:  # เสียงครอบคลุม: ข้อความ + ชื่อผู้กล่าว/ที่มา
+        k = max(0.6, (audio_len - T_AUTHOR + 1.0) / sum(durs))
+        durs = [d * k for d in durs]
+    items = []
+
+    # 1) หัวเรื่อง
+    items.append(Item(text_layer("อาจาริยวาท", F(SERIF_B, 132), GOLD), 840, 0.3, T_TITLE))
+    items.append(Item(text_layer(entry["date_text"], F(SANS, 46), SOFT), 990, 0.8, T_TITLE))
+
+    # 2) ข้อความ ทีละบรรทัด สะสมบนจอ
+    t0 = T_TITLE + 0.2
+    t_quote_end = t0 + sum(durs) + 1.0
+    items.append(Item(text_layer("อาจาริยวาท", F(SERIF_B, 50), GOLD), 300, t0, t_quote_end))
+    qf = F(SERIF_B, 82)
+    while max(qf.getlength(s) for s in lines) > W - 150:
+        qf = F(SERIF_B, qf.size - 4)
+    gap = round(qf.size * 1.75)
+    y = 960 - gap * (len(lines) - 1) // 2
+    t = t0 + 0.3
+    for s, d in zip(lines, durs):
+        items.append(Item(text_layer(s, qf, CREAM), y, t, t_quote_end))
+        y += gap
+        t += d
+
+    # 3) ผู้กล่าวและที่มา
+    ta, tb = t_quote_end + 0.1, t_quote_end + T_AUTHOR
+    items.append(Item(text_layer(entry["author"], F(SERIF_B, 76), CREAM), 850, ta, tb))
+    items.append(Item(text_layer(entry["author_sub"], F(SANS, 44), SOFT), 960, ta + 0.4, tb))
+    rule = Image.new("RGBA", (220, 4), GOLD + (255,))
+    items.append(Item(rule, 1050, ta + 0.7, tb))
+    items.append(Item(text_layer(entry["source"], F(SANS_B, 50), GOLD), 1130, ta + 0.9, tb))
+
+    # 4) ชวนเข้าวิทิสาสมาธิ
+    tc, td = tb + 0.1, tb + T_CLOSE
+    c = entry.get("closing") or []
+    if c:
+        items.append(Item(text_layer(c[0], F(SERIF_B, 92), CREAM), 900, tc, td + 9))
+        if len(c) > 1:
+            items.append(Item(text_layer(c[1], F(SERIF_B, 120), GOLD), 1070, tc + 0.5, td + 9))
+    return items, (td if c else tb)
+
+
+def frame(bg, items, t):
+    im = bg.copy()
+    for it in items:
+        a, dy = it.alpha_dy(t)
+        if a <= 0:
+            continue
+        layer = it.im
+        if a < 1:
+            layer = layer.copy()
+            layer.putalpha(layer.getchannel("A").point(lambda v: int(v * a)))
+        im.paste(layer, ((W - layer.width) // 2, it.cy - layer.height // 2 + dy), layer)
+    return im
+
+
+def main():
+    args = sys.argv[1:]
+    entry = json.load(open(args[0], encoding="utf-8"))
+    out = args[1]
+    audio = args[args.index("--audio") + 1] if "--audio" in args else None
+    audio_len = None
+    if audio:
+        audio_len = float(subprocess.check_output(
+            ["ffprobe", "-v", "0", "-show_entries", "format=duration", "-of", "csv=p=0", audio]))
+    bg = background()
+    items, total = build(entry, audio_len)
+    if "--frame" in args:
+        i = args.index("--frame")
+        frame(bg, items, float(args[i + 1])).save(args[i + 2])
+        print("total", round(total, 2))
+        return
+    tmp = out + ".part.mp4"
+    cmd = ["ffmpeg", "-y", "-loglevel", "error", "-f", "rawvideo", "-pix_fmt", "rgb24",
+           "-s", f"{W}x{H}", "-r", str(FPS), "-i", "-"]
+    if audio:  # เสียงเริ่มพร้อมบรรทัดแรกของข้อความ
+        cmd += ["-itsoffset", str(T_TITLE + 0.5), "-i", audio, "-map", "0:v", "-map", "1:a",
+                "-c:a", "aac", "-b:a", "160k"]
+    cmd += ["-c:v", "libx264", "-crf", "18", "-preset", "veryfast", "-pix_fmt", "yuv420p",
+            "-movflags", "+faststart", tmp]
+    p = subprocess.Popen(cmd, stdin=subprocess.PIPE)
+    last, last_key = None, None
+    for n in range(round(total * FPS)):
+        t = n / FPS
+        key = tuple(it.alpha_dy(t) for it in items)
+        if key != last_key:
+            last, last_key = frame(bg, items, t).tobytes(), key
+        p.stdin.write(last)
+    p.stdin.close()
+    if p.wait() == 0:
+        os.replace(tmp, out)
+        print("ok", out, round(total, 2), "s")
+
+
+if __name__ == "__main__":
+    main()

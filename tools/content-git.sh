@@ -10,7 +10,7 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 G=(git --git-dir=.git-content --work-tree=.)
-CONTENT=(source entries audio out)
+CONTENT=(source entries audio out notes)
 EXCLUDE=(':(exclude,glob)**/*.mp4' ':(exclude,glob)**/*.webm' ':(exclude,glob)**/*.wav' ':(exclude,glob)**/*.mp3')
 
 case "${1:-sync}" in

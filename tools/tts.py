@@ -143,6 +143,7 @@ def main():
     ap.add_argument("--close-text", default=CLOSE_TEXT)
     ap.add_argument("--say-as", action="append", metavar="คำ=คำอ่าน",
                     help="แทนคำอ่านในช่วงนำเข้า/ช่วงชวน เช่น อาจาริยวาท=อาจาริยวาด (ค่าเริ่มต้นดู SAY_AS)")
+    ap.add_argument("--intro-pause", action="store_true", help="เว้นจังหวะหลังคำว่า อาจาริยวาท ก่อน ประจำวัน…")
     ap.add_argument("--gap", type=float, default=0.8, help="ช่วงเงียบระหว่างช่วง (วินาที)")
     ap.add_argument("--name", help="ชื่อไฟล์ผลลัพธ์ (ค่าเริ่มต้น <วัน>_<เสียง>)")
     ap.add_argument("--out", default=os.path.join(ROOT, "audio"))
@@ -158,7 +159,8 @@ def main():
     for kv in a.say_as or []:
         k, v = kv.split("=", 1)
         table[k] = v
-    intro = say_as("อาจาริยวาท ประจำ" + spoken(e["date_text"]), table) if a.frame_voice else None
+    intro = say_as("อาจาริยวาท" + (" ... " if a.intro_pause else " ") + "ประจำ" + spoken(e["date_text"]), table) \
+        if a.frame_voice else None
     close = say_as(a.close_text, table) if a.frame_voice else None
     if a.dry:
         for t in (intro, text, close):

@@ -4,7 +4,8 @@
 ใช้:  python3 make_short.py entry.json out.mp4 [--audio voice.mp3] [--frame T out.png]
 
 - ไม่มี --audio : เวลาแต่ละบรรทัดประมาณจากจำนวนตัวอักษร (คลิปเงียบ)
-- มี --audio    : ยืด/หดช่วงข้อความให้พอดีกับความยาวเสียง แล้วใส่เสียงให้
+- มี --audio    : ถ้ามีไฟล์ voice.timing.json คู่กัน (จาก tools/tts.py) แต่ละบรรทัดขึ้นตรงกับเวลาที่เริ่มอ่านบรรทัดนั้น
+                  ชื่อผู้กล่าวและที่มาขึ้นตอนเริ่มอ่าน ถ้าไม่มี timing ยืด/หดช่วงข้อความให้พอดีกับความยาวเสียง
 """
 import json, subprocess, sys, os
 from PIL import Image, ImageDraw, ImageFont, ImageFilter
@@ -59,10 +60,17 @@ class Item:
         return min(ease, a_out), round((1 - ease) * 26)
 
 
-def build(entry, audio_len=None):
+AUDIO_AT = T_TITLE + 0.5  # เสียงเริ่มพร้อมบรรทัดแรกของข้อความ
+
+
+def build(entry, audio_len=None, timing=None):
     lines = entry["lines"]
     durs = [max(1.5, len(s) * SEC_PER_CHAR) for s in lines]
-    if audio_len:  # เสียงครอบคลุม: ข้อความ + ชื่อผู้กล่าว/ที่มา
+    if timing:  # เวลาจริงจากเสียง: บรรทัดถัดไปขึ้นตอนเริ่มอ่าน
+        starts = [AUDIO_AT + a for a, _ in timing["lines"]] + [AUDIO_AT + timing["author"][0]]
+        durs = [starts[i + 1] - starts[i] for i in range(len(lines))]
+        durs[-1] = max(0.0, durs[-1] - 1.1)  # ให้ข้อความจบก่อนเริ่มอ่านชื่อผู้กล่าว
+    elif audio_len:  # เสียงครอบคลุม: ข้อความ + ชื่อผู้กล่าว/ที่มา
         k = max(0.6, (audio_len - T_AUTHOR + 1.0) / sum(durs))
         durs = [d * k for d in durs]
     items = []
@@ -88,11 +96,15 @@ def build(entry, audio_len=None):
 
     # 3) ผู้กล่าวและที่มา
     ta, tb = t_quote_end + 0.1, t_quote_end + T_AUTHOR
+    t_src = ta + 0.9
+    if timing:
+        t_src = max(ta + 0.9, AUDIO_AT + timing["source"][0] - 0.2)
+        tb = max(tb, AUDIO_AT + timing["total"] + 1.2)
     items.append(Item(text_layer(entry["author"], F(SERIF_B, 76), CREAM), 850, ta, tb))
     items.append(Item(text_layer(entry["author_sub"], F(SANS, 44), SOFT), 960, ta + 0.4, tb))
     rule = Image.new("RGBA", (220, 4), GOLD + (255,))
     items.append(Item(rule, 1050, ta + 0.7, tb))
-    items.append(Item(text_layer(entry["source"], F(SANS_B, 50), GOLD), 1130, ta + 0.9, tb))
+    items.append(Item(text_layer(entry["source"], F(SANS_B, 50), GOLD), 1130, t_src, tb))
 
     # 4) ชวนเข้าวิทิสาสมาธิ
     tc, td = tb + 0.1, tb + T_CLOSE
@@ -127,8 +139,13 @@ def main():
     if audio:
         audio_len = float(subprocess.check_output(
             ["ffprobe", "-v", "0", "-show_entries", "format=duration", "-of", "csv=p=0", audio]))
+    timing = None
+    if audio and os.path.exists(os.path.splitext(audio)[0] + ".timing.json"):
+        timing = json.load(open(os.path.splitext(audio)[0] + ".timing.json", encoding="utf-8"))
+        if len(timing["lines"]) != len(entry["lines"]):
+            sys.exit("timing ไม่ตรงกับจำนวนบรรทัดของ entry (ทำเสียงใหม่ด้วย tools/tts.py)")
     bg = background()
-    items, total = build(entry, audio_len)
+    items, total = build(entry, audio_len, timing)
     if "--frame" in args:
         i = args.index("--frame")
         frame(bg, items, float(args[i + 1])).save(args[i + 2])
@@ -138,7 +155,7 @@ def main():
     cmd = ["ffmpeg", "-y", "-loglevel", "error", "-f", "rawvideo", "-pix_fmt", "rgb24",
            "-s", f"{W}x{H}", "-r", str(FPS), "-i", "-"]
     if audio:  # เสียงเริ่มพร้อมบรรทัดแรกของข้อความ
-        cmd += ["-itsoffset", str(T_TITLE + 0.5), "-i", audio, "-map", "0:v", "-map", "1:a",
+        cmd += ["-itsoffset", str(AUDIO_AT), "-i", audio, "-map", "0:v", "-map", "1:a",
                 "-c:a", "aac", "-b:a", "160k"]
     cmd += ["-c:v", "libx264", "-crf", "18", "-preset", "veryfast", "-pix_fmt", "yuv420p",
             "-movflags", "+faststart", tmp]

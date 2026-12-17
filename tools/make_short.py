@@ -128,7 +128,7 @@ def build(entry, audio_len=None, timing=None):
     # 4) ชวนเข้าวิทิสาสมาธิ
     tc, td = tb + 0.1, tb + T_CLOSE
     if timing and "closing" in timing:
-        td = max(td, A + timing["closing"][1] + 2.0)
+        td = max(td, A + timing["closing"][1] + (5.4 if MUSIC_LEAD else 2.0))  # --music: ระฆังจบ 4.5 วิ
     c = entry.get("closing") or []
     if c:
         items.append(Item(text_layer(c[0], F(SERIF_B, 92), CREAM), 900, tc, td + 9))

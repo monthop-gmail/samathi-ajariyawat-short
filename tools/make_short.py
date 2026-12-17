@@ -1,13 +1,16 @@
 #!/usr/bin/env python3
 """อาจาริยวาท -> คลิปสั้นแนวตั้ง 1080x1920 แบบตัวหนังสือล้วน
 
-ใช้:  python3 make_short.py entry.json out.mp4 [--audio voice.mp3] [--frame T out.png]
+ใช้:  python3 make_short.py entry.json out.mp4 [--audio voice.mp3] [--music [วินาทีนำเข้า]] [--frame T out.png]
+
+- --music     : ใส่ดนตรีสังเคราะห์ (tools/music.py) นำเข้าก่อนเสียงบรรยาย (ค่าเริ่มต้น 3.5 วินาที) แล้วเป็นพื้นเบา ๆ ถึงจบ
 
 - ไม่มี --audio : เวลาแต่ละบรรทัดประมาณจากจำนวนตัวอักษร (คลิปเงียบ)
 - มี --audio    : ถ้ามีไฟล์ voice.timing.json คู่กัน (จาก tools/tts.py) แต่ละบรรทัดขึ้นตรงกับเวลาที่เริ่มอ่านบรรทัดนั้น
                   ชื่อผู้กล่าวและที่มาขึ้นตอนเริ่มอ่าน ถ้าไม่มี timing ยืด/หดช่วงข้อความให้พอดีกับความยาวเสียง
 """
 import json, subprocess, sys, os
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from PIL import Image, ImageDraw, ImageFont, ImageFilter
 
 W, H, FPS = 1080, 1920, 30
@@ -64,8 +67,11 @@ AUDIO_AT = T_TITLE + 0.5  # เสียงเริ่มพร้อมบร�
 INTRO_AT = 0.3            # แบบสามช่วง: เสียงนำเข้าเริ่มพร้อมหัวเรื่อง
 
 
+MUSIC_LEAD = 0.0          # --music: ดนตรีนำเข้ากี่วินาทีก่อนเสียงบรรยาย
+
+
 def audio_at(timing):
-    return INTRO_AT if timing and "intro" in timing else AUDIO_AT
+    return (INTRO_AT if timing and "intro" in timing else AUDIO_AT) + MUSIC_LEAD
 
 
 def build(entry, audio_len=None, timing=None):
@@ -154,6 +160,12 @@ def main():
     if audio:
         audio_len = float(subprocess.check_output(
             ["ffprobe", "-v", "0", "-show_entries", "format=duration", "-of", "csv=p=0", audio]))
+    global MUSIC_LEAD
+    music = "--music" in args
+    if music:
+        i = args.index("--music")
+        nxt = args[i + 1] if i + 1 < len(args) else ""
+        MUSIC_LEAD = float(nxt) if nxt.replace(".", "", 1).isdigit() else 3.5
     timing = None
     if audio and os.path.exists(os.path.splitext(audio)[0] + ".timing.json"):
         timing = json.load(open(os.path.splitext(audio)[0] + ".timing.json", encoding="utf-8"))
@@ -169,7 +181,17 @@ def main():
     tmp = out + ".part.mp4"
     cmd = ["ffmpeg", "-y", "-loglevel", "error", "-f", "rawvideo", "-pix_fmt", "rgb24",
            "-s", f"{W}x{H}", "-r", str(FPS), "-i", "-"]
-    if audio:  # เสียงเริ่มพร้อมบรรทัดแรกของข้อความ
+    if audio and music:  # เสียงบรรยาย + ดนตรี: ผสมกัน ดนตรีลดลงเองช่วงที่มีเสียงพูด (ซองเสียงใน music.py)
+        import music as M
+        at = audio_at(timing)
+        vlen = timing["total"] if timing else audio_len
+        bed = out + ".music.wav"
+        M.make(bed, total, MUSIC_LEAD, at, at + vlen)
+        ms = int(at * 1000)
+        cmd += ["-i", audio, "-i", bed, "-filter_complex",
+                f"[1:a]loudnorm=I=-15:TP=-1.5:LRA=11,aresample=44100,adelay={ms}|{ms},aformat=channel_layouts=stereo[v];[2:a]volume=-9dB[m];[v][m]amix=inputs=2:normalize=0:duration=longest[a]",
+                "-map", "0:v", "-map", "[a]", "-c:a", "aac", "-b:a", "160k", "-shortest"]
+    elif audio:  # เสียงเริ่มพร้อมบรรทัดแรกของข้อความ
         cmd += ["-itsoffset", str(audio_at(timing)), "-i", audio, "-map", "0:v", "-map", "1:a",
                 "-c:a", "aac", "-b:a", "160k"]
     cmd += ["-c:v", "libx264", "-crf", "18", "-preset", "veryfast", "-pix_fmt", "yuv420p",
@@ -183,7 +205,10 @@ def main():
             last, last_key = frame(bg, items, t).tobytes(), key
         p.stdin.write(last)
     p.stdin.close()
-    if p.wait() == 0:
+    rc = p.wait()
+    if os.path.exists(out + ".music.wav"):
+        os.remove(out + ".music.wav")
+    if rc == 0:
         os.replace(tmp, out)
         print("ok", out, round(total, 2), "s")
 

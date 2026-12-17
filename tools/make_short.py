@@ -76,7 +76,7 @@ def audio_at(timing):
 
 def build(entry, audio_len=None, timing=None):
     lines = entry["lines"]
-    durs = [max(1.5, len(s) * SEC_PER_CHAR) for s in lines]
+    durs = [max(1.5, len(s) * SEC_PER_CHAR) if s else 0.8 for s in lines]  # "" = ขึ้นย่อหน้าใหม่ (จอใหม่)
     A = audio_at(timing)
     if timing:  # เวลาจริงจากเสียง: บรรทัดถัดไปขึ้นตอนเริ่มอ่าน
         starts = [A + a for a, _ in timing["lines"]] + [A + timing["author"][0]]
@@ -100,17 +100,34 @@ def build(entry, audio_len=None, timing=None):
         t0 = A + timing["lines"][0][0] - 0.3
     t_quote_end = t0 + sum(durs) + 1.0
     items.append(Item(text_layer("อาจาริยวาท", F(SERIF_B, 50), GOLD), 300, t0, t_quote_end))
-    qf = F(SERIF_B, 82)
-    # ย่อตัวอักษรจนบรรทัดยาวสุดพอดีจอ และทั้งก้อนไม่ชนหัวเรื่องด้านบน (ข้อความ 9–10 บรรทัด)
-    while max(qf.getlength(s) for s in lines) > W - 150 or round(qf.size * 1.75) * (len(lines) - 1) > 1150:
-        qf = F(SERIF_B, qf.size - 4)
-    gap = round(qf.size * 1.75)
-    y = (960 if len(lines) <= 6 else 1000) - gap * (len(lines) - 1) // 2
-    t = t0 + 0.3
-    for s, d in zip(lines, durs):
-        items.append(Item(text_layer(s, qf, CREAM), y, t, t_quote_end))
-        y += gap
+    # เวลาเริ่มของแต่ละบรรทัด
+    line_t, t = [], t0 + 0.3
+    for d in durs:
+        line_t.append(t)
         t += d
+    # แบ่งเป็นจอตามย่อหน้า ("" ใน lines) แต่ละจอจัดกึ่งกลางและย่อตัวอักษรของตัวเอง จอก่อนหายเมื่อจอถัดไปเริ่ม
+    pages, cur = [], []
+    for i, ln in enumerate(lines):
+        if ln == "":
+            if cur:
+                pages.append(cur)
+            cur = []
+        else:
+            cur.append(i)
+    if cur:
+        pages.append(cur)
+    for k, idx in enumerate(pages):
+        page_end = line_t[pages[k + 1][0]] - 0.15 if k + 1 < len(pages) else t_quote_end
+        texts = [lines[i] for i in idx]
+        qf = F(SERIF_B, 82)
+        # ย่อตัวอักษรจนบรรทัดยาวสุดพอดีจอ และทั้งก้อนไม่ชนหัวเรื่องด้านบน
+        while max(qf.getlength(x) for x in texts) > W - 150 or round(qf.size * 1.75) * (len(texts) - 1) > 1150:
+            qf = F(SERIF_B, qf.size - 4)
+        gap = round(qf.size * 1.75)
+        y = (960 if len(texts) <= 6 else 1000) - gap * (len(texts) - 1) // 2
+        for i in idx:
+            items.append(Item(text_layer(lines[i], qf, CREAM), y, line_t[i], page_end))
+            y += gap
 
     # 3) ผู้กล่าวและที่มา
     ta, tb = t_quote_end + 0.1, t_quote_end + T_AUTHOR
@@ -124,7 +141,25 @@ def build(entry, audio_len=None, timing=None):
     items.append(Item(text_layer(entry["author_sub"], F(SANS, 44), SOFT), 960, ta + 0.4, tb))
     rule = Image.new("RGBA", (220, 4), GOLD + (255,))
     items.append(Item(rule, 1050, ta + 0.7, tb))
-    items.append(Item(text_layer(entry["source"], F(SANS_B, 50), GOLD), 1130, t_src, tb))
+    # ที่มายาว (ชื่อหนังสือมีชื่อเรื่อง) ตัดเป็นหลายบรรทัดที่ช่องว่าง
+    sf = F(SANS_B, 50)
+    src_lines, line = [], ""
+    words = []
+    for w in entry["source"].split():  # "หน้า ๔๒" / "เล่ม ๓" ไม่แยกบรรทัด
+        if words and words[-1] in ("หน้า", "เล่ม"):
+            words[-1] += " " + w
+        else:
+            words.append(w)
+    for w in words:
+        cand = (line + " " + w).strip()
+        if line and sf.getlength(cand) > W - 150:
+            src_lines.append(line)
+            line = w
+        else:
+            line = cand
+    src_lines.append(line)
+    for j, sl in enumerate(src_lines):
+        items.append(Item(text_layer(sl, sf, GOLD), 1130 + j * 72, t_src + 0.15 * j, tb))
 
     # 4) ชวนเข้าวิทิสาสมาธิ
     tc, td = tb + 0.1, tb + T_CLOSE

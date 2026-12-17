@@ -47,6 +47,8 @@ def num_words(n):
 def spoken(s):
     """ข้อความสำหรับอ่านออกเสียง: ตัดวงเล็บและพินทุ, เลขเป็นคำ, 'เล่ม' ให้ชื่อหนังสือที่ตามด้วยเลขเล่ม"""
     s = s.replace("(", "").replace(")", "").replace("\u0e3a", "")
+    for q in "“”\"":
+        s = s.replace(q, " ")
     s = "".join(str(DIGITS.index(c)) if c in DIGITS else c for c in s)
     out, buf = [], ""
     for c in s + " ":
@@ -110,12 +112,33 @@ def say(text, vid, key, a):
     sys.exit("เวลาที่ได้กลับมาไม่ตรงกับบท (จำนวนตัวอักษรต่างกัน)")
 
 
+def digits_said(s):
+    """เลขในข้อความอาจาริยวาทเป็นคำอ่าน (๓๐ -> สามสิบ) เฉพาะบทที่ส่งไปอ่าน ข้อความบนจอยังเป็นเลขตามต้นฉบับ"""
+    out, buf = "", ""
+    for c in s + "\0":
+        d = DIGITS.index(c) if c in DIGITS else (int(c) if c.isascii() and c.isdigit() else None)
+        if d is not None:
+            buf += str(d)
+            continue
+        if buf:
+            out += num_words(int(buf))
+            buf = ""
+        out += c
+    return out[:-1]
+
+
 def body_text(e):
-    """บทช่วงธรรม: ข้อความตามต้นฉบับ + ผู้กล่าว + ที่มา คืน (text, spans)"""
+    """บทช่วงธรรม: ข้อความตามต้นฉบับ + ผู้กล่าว + ที่มา คืน (text, spans)
+    บรรทัด "" = ขึ้นย่อหน้าใหม่: เว้นจังหวะยาว span เป็น None (ใช้เวลาเริ่มของบรรทัดถัดไป)"""
     spans, text = {"lines": []}, ""
     for i, s in enumerate(e["lines"]):
-        if i:
+        if s == "":
+            text += " ... "
+            spans["lines"].append(None)
+            continue
+        if i and not text.endswith(" "):
             text += " "
+        s = digits_said(s)
         spans["lines"].append((len(text), len(text) + len(s)))
         text += s
     author = spoken(e["author"] + " " + e.get("author_sub", ""))
@@ -199,7 +222,12 @@ def main():
                              input=pcm, capture_output=True, check=True).stdout
         timing["texts"] = {"intro": intro, "closing": close}
     span = lambda ab: [round(off + st[ab[0]], 3), round(off + en[ab[1] - 1], 3)]
-    timing.update({"text": text, "lines": [span(x) for x in spans["lines"]], "author": span(spans["author"]),
+    ls = [span(x) if x else None for x in spans["lines"]]
+    for i in range(len(ls) - 1, -1, -1):  # ย่อหน้า: ใช้เวลาเริ่มของบรรทัดถัดไป
+        if ls[i] is None:
+            nxt = ls[i + 1][0] if i + 1 < len(ls) else 0.0
+            ls[i] = [nxt, nxt]
+    timing.update({"text": text, "lines": ls, "author": span(spans["author"]),
                    "source": span(spans["source"])})
     timing["total"] = timing["closing"][1] if a.frame_voice else round(en[-1], 3)
 

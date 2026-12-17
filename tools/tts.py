@@ -80,6 +80,15 @@ def load_env():
 
 
 CLOSE_TEXT = "เมื่อได้ฟังอาจาริยวาทแล้ว ขอเชิญทำวิทิสาสมาธิ ห้านาที"
+# คำอ่านสำหรับ TTS เฉพาะช่วงนำเข้าและช่วงชวน (ข้อความของทีม) ไม่ใช้กับข้อความอาจาริยวาท
+# "อาจาริยวาท" TTS อ่านตัวสะกด ท ท้ายคำหาย (ได้ยิน "อาจาริยวา") จึงเขียนตามเสียงอ่าน
+SAY_AS = {"อาจาริยวาท": "อาจาริยะวาด"}
+
+
+def say_as(text, table):
+    for k, v in table.items():
+        text = text.replace(k, v)
+    return text
 
 
 def say(text, vid, key, a):
@@ -132,6 +141,8 @@ def main():
     ap.add_argument("--voice", choices=VOICES, required=True, help="เสียงที่อ่านช่วงธรรม")
     ap.add_argument("--frame-voice", choices=VOICES, help="เปิดโหมดสามช่วง: เสียงที่อ่านช่วงนำเข้าและช่วงชวนทำสมาธิ")
     ap.add_argument("--close-text", default=CLOSE_TEXT)
+    ap.add_argument("--say-as", action="append", metavar="คำ=คำอ่าน",
+                    help="แทนคำอ่านในช่วงนำเข้า/ช่วงชวน เช่น อาจาริยวาท=อาจาริยวาด (ค่าเริ่มต้นดู SAY_AS)")
     ap.add_argument("--gap", type=float, default=0.8, help="ช่วงเงียบระหว่างช่วง (วินาที)")
     ap.add_argument("--name", help="ชื่อไฟล์ผลลัพธ์ (ค่าเริ่มต้น <วัน>_<เสียง>)")
     ap.add_argument("--out", default=os.path.join(ROOT, "audio"))
@@ -143,8 +154,12 @@ def main():
 
     e = json.load(open(a.entry, encoding="utf-8"))
     text, spans = body_text(e)
-    intro = "อาจาริยวาท ประจำ" + spoken(e["date_text"]) if a.frame_voice else None
-    close = a.close_text if a.frame_voice else None
+    table = dict(SAY_AS)
+    for kv in a.say_as or []:
+        k, v = kv.split("=", 1)
+        table[k] = v
+    intro = say_as("อาจาริยวาท ประจำ" + spoken(e["date_text"]), table) if a.frame_voice else None
+    close = say_as(a.close_text, table) if a.frame_voice else None
     if a.dry:
         for t in (intro, text, close):
             if t:

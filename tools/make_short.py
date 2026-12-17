@@ -61,13 +61,19 @@ class Item:
 
 
 AUDIO_AT = T_TITLE + 0.5  # เสียงเริ่มพร้อมบรรทัดแรกของข้อความ
+INTRO_AT = 0.3            # แบบสามช่วง: เสียงนำเข้าเริ่มพร้อมหัวเรื่อง
+
+
+def audio_at(timing):
+    return INTRO_AT if timing and "intro" in timing else AUDIO_AT
 
 
 def build(entry, audio_len=None, timing=None):
     lines = entry["lines"]
     durs = [max(1.5, len(s) * SEC_PER_CHAR) for s in lines]
+    A = audio_at(timing)
     if timing:  # เวลาจริงจากเสียง: บรรทัดถัดไปขึ้นตอนเริ่มอ่าน
-        starts = [AUDIO_AT + a for a, _ in timing["lines"]] + [AUDIO_AT + timing["author"][0]]
+        starts = [A + a for a, _ in timing["lines"]] + [A + timing["author"][0]]
         durs = [starts[i + 1] - starts[i] for i in range(len(lines))]
         durs[-1] = max(0.0, durs[-1] - 1.1)  # ให้ข้อความจบก่อนเริ่มอ่านชื่อผู้กล่าว
     elif audio_len:  # เสียงครอบคลุม: ข้อความ + ชื่อผู้กล่าว/ที่มา
@@ -75,12 +81,17 @@ def build(entry, audio_len=None, timing=None):
         durs = [d * k for d in durs]
     items = []
 
-    # 1) หัวเรื่อง
-    items.append(Item(text_layer("อาจาริยวาท", F(SERIF_B, 132), GOLD), 840, 0.3, T_TITLE))
-    items.append(Item(text_layer(entry["date_text"], F(SANS, 46), SOFT), 990, 0.8, T_TITLE))
+    # 1) หัวเรื่อง (แบบสามช่วง: ค้างไว้จนอ่านวันที่จบ)
+    t_title = T_TITLE
+    if timing and "intro" in timing:
+        t_title = max(T_TITLE, A + timing["intro"][1] + 0.4)
+    items.append(Item(text_layer("อาจาริยวาท", F(SERIF_B, 132), GOLD), 840, 0.3, t_title))
+    items.append(Item(text_layer(entry["date_text"], F(SANS, 46), SOFT), 990, 0.8, t_title))
 
     # 2) ข้อความ ทีละบรรทัด สะสมบนจอ
-    t0 = T_TITLE + 0.2
+    t0 = t_title + 0.2
+    if timing:
+        t0 = A + timing["lines"][0][0] - 0.3
     t_quote_end = t0 + sum(durs) + 1.0
     items.append(Item(text_layer("อาจาริยวาท", F(SERIF_B, 50), GOLD), 300, t0, t_quote_end))
     qf = F(SERIF_B, 82)
@@ -98,8 +109,10 @@ def build(entry, audio_len=None, timing=None):
     ta, tb = t_quote_end + 0.1, t_quote_end + T_AUTHOR
     t_src = ta + 0.9
     if timing:
-        t_src = max(ta + 0.9, AUDIO_AT + timing["source"][0] - 0.2)
-        tb = max(tb, AUDIO_AT + timing["total"] + 1.2)
+        t_src = max(ta + 0.9, A + timing["source"][0] - 0.2)
+        tb = max(tb, A + timing["source"][1] + 1.2)
+        if "closing" in timing:
+            tb = A + timing["closing"][0] - 0.3
     items.append(Item(text_layer(entry["author"], F(SERIF_B, 76), CREAM), 850, ta, tb))
     items.append(Item(text_layer(entry["author_sub"], F(SANS, 44), SOFT), 960, ta + 0.4, tb))
     rule = Image.new("RGBA", (220, 4), GOLD + (255,))
@@ -108,6 +121,8 @@ def build(entry, audio_len=None, timing=None):
 
     # 4) ชวนเข้าวิทิสาสมาธิ
     tc, td = tb + 0.1, tb + T_CLOSE
+    if timing and "closing" in timing:
+        td = max(td, A + timing["closing"][1] + 2.0)
     c = entry.get("closing") or []
     if c:
         items.append(Item(text_layer(c[0], F(SERIF_B, 92), CREAM), 900, tc, td + 9))
@@ -155,7 +170,7 @@ def main():
     cmd = ["ffmpeg", "-y", "-loglevel", "error", "-f", "rawvideo", "-pix_fmt", "rgb24",
            "-s", f"{W}x{H}", "-r", str(FPS), "-i", "-"]
     if audio:  # เสียงเริ่มพร้อมบรรทัดแรกของข้อความ
-        cmd += ["-itsoffset", str(AUDIO_AT), "-i", audio, "-map", "0:v", "-map", "1:a",
+        cmd += ["-itsoffset", str(audio_at(timing)), "-i", audio, "-map", "0:v", "-map", "1:a",
                 "-c:a", "aac", "-b:a", "160k"]
     cmd += ["-c:v", "libx264", "-crf", "18", "-preset", "veryfast", "-pix_fmt", "yuv420p",
             "-movflags", "+faststart", tmp]

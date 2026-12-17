@@ -101,10 +101,11 @@ def build(entry, audio_len=None, timing=None):
     t_quote_end = t0 + sum(durs) + 1.0
     items.append(Item(text_layer("อาจาริยวาท", F(SERIF_B, 50), GOLD), 300, t0, t_quote_end))
     qf = F(SERIF_B, 82)
-    while max(qf.getlength(s) for s in lines) > W - 150:
+    # ย่อตัวอักษรจนบรรทัดยาวสุดพอดีจอ และทั้งก้อนไม่ชนหัวเรื่องด้านบน (ข้อความ 9–10 บรรทัด)
+    while max(qf.getlength(s) for s in lines) > W - 150 or round(qf.size * 1.75) * (len(lines) - 1) > 1150:
         qf = F(SERIF_B, qf.size - 4)
     gap = round(qf.size * 1.75)
-    y = 960 - gap * (len(lines) - 1) // 2
+    y = (960 if len(lines) <= 6 else 1000) - gap * (len(lines) - 1) // 2
     t = t0 + 0.3
     for s, d in zip(lines, durs):
         items.append(Item(text_layer(s, qf, CREAM), y, t, t_quote_end))

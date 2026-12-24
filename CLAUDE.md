@@ -60,10 +60,11 @@ tools/      make_short.py, content-git.sh, fonts/, entry.example.json
 2. เสียงสามช่วง: `python3 tools/tts.py entries/<วัน>.json --voice salee --frame-voice monthop --name <วัน>_3ช่วง`
    - เบื้องต้น (มณฑป): "อาจาริยวาท ประจำ<วันที่>" · ท่ามกลาง (สาลี): ข้อความ + ผู้กล่าว + ที่มา · ที่สุด (มณฑป): คำชวนทำวิทิสาสมาธิ
    - คำอ่านแบบ c เป็นค่าเริ่มต้น: TTS อ่าน "อาจาริยวาด" แล้วเว้นจังหวะ (บนจอยังเขียน อาจาริยวาท)
-3. คลิป: `python3 tools/make_short.py entries/<วัน>.json out/<วัน>.mp4 --audio audio/<วัน>_3ช่วง.mp3 --music`
+3. ขึ้นเว็บใน repo samathi101-clock (ทำใน PR เดียว ดูหัวข้อ ajariyawat.html ใน CLAUDE.md ของ repo นั้น):
+   `tools/vidisa76m_audio.py` → `tools/sukjai_audio.py` → เพิ่มรายการใน `ajariyawat/entries.json` → `tools/vidisa76m_queue.py`
+   หน้า /ajariyawat เล่นเสียงอ่านบนจอทอง ไม่ใช้ YouTube Shorts แล้ว (ผู้ประสานงานขอ 24 ธ.ค. 2569)
+4. คลิป (เฉพาะวันที่ผู้ประสานงานขอ): `python3 tools/make_short.py entries/<วัน>.json out/<วัน>.mp4 --audio audio/<วัน>_3ช่วง.mp3 --music`
    (ดนตรีนำเข้า 3.5 วิ สังเคราะห์เองใน `tools/music.py` จบด้วยระฆังสูตรเดียวกับ samathi-kru-short)
-4. ผู้ประสานงานอัปโหลด YouTube แล้วใส่ `"youtube": "<id>"` ในรายการของวันนั้นใน `ajariyawat/entries.json` ของ samathi101-clock
-   (หน้า /ajariyawat เล่นคลิป → หน้าสะพาน → วิทิสาสมาธิ 5 นาที; v1.33)
 
 ## งานที่รอทำ
 

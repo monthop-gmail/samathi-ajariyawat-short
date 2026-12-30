@@ -1,0 +1,66 @@
+# ทำเสียงอาจาริยวาทบน GitHub เมื่อไม่มีเครื่องที่เก็บ .env (ผู้ประสานงานขอ 30 ธ.ค. 2569)
+# กุญแจและรหัสเสียงอยู่ใน Settings → Secrets and variables → Actions ของ repo นี้ ไม่อยู่ในไฟล์ใด และไม่ถูกพิมพ์ในบันทึก
+# รายการอ่านจาก ajariyawat/entries.json ของ samathi101-clock (ข้อความที่เผยแพร่แล้ว) จึงไม่ต้องเข้า repo เนื้อหาส่วนตัว
+name: ทำเสียงอาจาริยวาท
+
+on:
+  workflow_dispatch:
+    inputs:
+      dates:
+        description: 'วันที่ ค.ศ. คั่นด้วยช่องว่าง เช่น 2026-12-26 2026-12-27'
+        required: true
+      ref:
+        description: 'branch ของ samathi101-clock ที่มีรายการของวันนั้น'
+        default: main
+
+permissions:
+  contents: read
+
+jobs:
+  tts:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: ตรวจว่ามี secret ครบ
+        env:
+          K: ${{ secrets.ELEVENLABS_API_KEY }}
+          M: ${{ secrets.ELEVENLABS_VOICE_ID }}
+          F: ${{ secrets.ELEVENLABS_VOICE_ID_FEMALE }}
+        run: |
+          miss=""
+          [ -n "$K" ] || miss="$miss ELEVENLABS_API_KEY"
+          [ -n "$M" ] || miss="$miss ELEVENLABS_VOICE_ID"
+          [ -n "$F" ] || miss="$miss ELEVENLABS_VOICE_ID_FEMALE"
+          if [ -n "$miss" ]; then echo "::error::ยังไม่ได้ใส่ secret:$miss"; exit 1; fi
+
+      - name: ffmpeg
+        run: ffmpeg -version >/dev/null 2>&1 || (sudo apt-get update -qq && sudo apt-get install -y -qq ffmpeg)
+
+      - name: รายการของวันที่ขอ
+        env:
+          DATES: ${{ inputs.dates }}
+          REF: ${{ inputs.ref }}
+        run: python3 tools/ci_entries.py
+
+      - name: ทำเสียงสามช่วง
+        env:
+          ELEVENLABS_API_KEY: ${{ secrets.ELEVENLABS_API_KEY }}
+          ELEVENLABS_VOICE_ID: ${{ secrets.ELEVENLABS_VOICE_ID }}
+          ELEVENLABS_VOICE_ID_FEMALE: ${{ secrets.ELEVENLABS_VOICE_ID_FEMALE }}
+        run: |
+          for f in ci-entries/*.json; do
+            d=$(basename "$f" .json)
+            python3 tools/tts.py "$f" --voice salee --frame-voice monthop --name "${d}_3ช่วง"
+          done
+          ls -l audio
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ajariyawat-audio
+          path: |
+            audio/*.mp3
+            audio/*.timing.json
+          if-no-files-found: error
+          retention-days: 7

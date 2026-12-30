@@ -10,5 +10,6 @@
 /.claude/*
 !/.claude/skills/
 !/tools/
+!/.github/
 __pycache__/
 *.pyc
